@@ -1,12 +1,10 @@
 "use client";
 
-import type { WalletWithStarknetFeatures } from "@starknet-io/get-starknet-wallet-standard/features";
-
 interface WalletModalProps {
   isOpen: boolean;
   onClose: () => void;
-  wallets: WalletWithStarknetFeatures[];
-  onConnect: (wallet: WalletWithStarknetFeatures) => void;
+  wallets: { name: string; provider: any; icon?: string }[];
+  onConnect: (wallet: { name: string; provider: any }) => void;
   isConnecting: boolean;
 }
 
@@ -36,9 +34,9 @@ export default function WalletModal({ isOpen, onClose, wallets, onConnect, isCon
 
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {wallets.length > 0 ? (
-            wallets.map((w) => (
+            wallets.map((w, i) => (
               <button
-                key={w.name}
+                key={i}
                 onClick={() => onConnect(w)}
                 disabled={isConnecting}
                 style={{
@@ -46,18 +44,18 @@ export default function WalletModal({ isOpen, onClose, wallets, onConnect, isCon
                   background: "var(--surface-raised)", border: "1px solid var(--border-color-default)",
                   color: "var(--text-heading)", cursor: isConnecting ? "wait" : "pointer",
                   fontFamily: "var(--font-mono)", fontSize: "0.875rem", fontWeight: 500,
-                  transition: "border-color 0.2s, background 0.2s", opacity: isConnecting ? 0.6 : 1,
+                  transition: "all 0.2s", opacity: isConnecting ? 0.6 : 1,
                 }}
                 onMouseEnter={(e) => { if (!isConnecting) { e.currentTarget.style.borderColor = "var(--surface-action)"; e.currentTarget.style.background = "var(--surface-elevated)"; } }}
                 onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border-color-default)"; e.currentTarget.style.background = "var(--surface-raised)"; }}
               >
-                {w.icon ? (
-                  <img src={w.icon} alt={w.name} style={{ width: 32, height: 32, borderRadius: 4 }} />
-                ) : (
-                  <div style={{ width: 32, height: 32, borderRadius: 4, background: "var(--surface-elevated)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.75rem", fontWeight: 700, color: "var(--surface-action)" }}>
-                    {w.name?.charAt(0) || "W"}
-                  </div>
-                )}
+                <div style={{
+                  width: 32, height: 32, borderRadius: 4, background: "var(--surface-elevated)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: "0.875rem", fontWeight: 700, color: "var(--surface-action)",
+                }}>
+                  {w.name.charAt(0)}
+                </div>
                 <span>{w.name}</span>
                 {isConnecting && <span style={{ marginLeft: "auto", color: "var(--text-muted)", fontSize: "0.75rem" }}>Connecting...</span>}
               </button>
@@ -65,11 +63,7 @@ export default function WalletModal({ isOpen, onClose, wallets, onConnect, isCon
           ) : (
             <div style={{ textAlign: "center", padding: "2rem" }}>
               <p style={{ color: "var(--text-muted)", marginBottom: "0.5rem" }}>No wallets detected</p>
-              <p style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                Install a Starknet wallet like{" "}
-                <a href="https://www.ready.co/" target="_blank" rel="noreferrer" style={{ color: "var(--surface-action)" }}>Ready</a> or{" "}
-                <a href="https://www.xverse.app/" target="_blank" rel="noreferrer" style={{ color: "var(--surface-action)" }}>Xverse</a>.
-              </p>
+              <p style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Install a wallet that supports Starknet.</p>
             </div>
           )}
         </div>
