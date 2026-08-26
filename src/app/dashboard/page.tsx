@@ -93,7 +93,14 @@ export default function DashboardPage() {
   };
 
   const handleShield = async () => {
-    if (!walletAccount || !amount || parseFloat(amount) <= 0) return;
+    if (!amount || parseFloat(amount) <= 0) return;
+
+    // Need WalletAccountV6 for STRK20
+    if (!walletAccount) {
+      setTxResult({ status: "error", title: "Wallet not ready", note: "Your wallet does not support STRK20 transactions. Try Argent X or Braavos." });
+      return;
+    }
+
     const token = TOKENS[selectedToken];
     const parsedAmount = parseAmount(amount, token.decimals);
     if (parsedAmount <= 0n) return;
@@ -111,14 +118,20 @@ export default function DashboardPage() {
         setAmount("");
       }
     } catch (e: any) {
-      setTxResult({ status: "error", title: "Shield failed", note: e?.message });
+      setTxResult({ status: "error", title: "Shield failed", note: e?.message ?? String(e) });
     } finally {
       setTxPending(false);
     }
   };
 
   const handleUnshield = async () => {
-    if (!walletAccount || !address || !amount || parseFloat(amount) <= 0) return;
+    if (!address || !amount || parseFloat(amount) <= 0) return;
+
+    if (!walletAccount) {
+      setTxResult({ status: "error", title: "Wallet not ready", note: "Your wallet does not support STRK20 transactions. Try Argent X or Braavos." });
+      return;
+    }
+
     const token = TOKENS[selectedToken];
     const parsedAmount = parseAmount(amount, token.decimals);
     if (parsedAmount <= 0n) return;
@@ -136,7 +149,7 @@ export default function DashboardPage() {
         setAmount("");
       }
     } catch (e: any) {
-      setTxResult({ status: "error", title: "Unshield failed", note: e?.message });
+      setTxResult({ status: "error", title: "Unshield failed", note: e?.message ?? String(e) });
     } finally {
       setTxPending(false);
     }
