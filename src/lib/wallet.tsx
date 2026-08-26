@@ -28,20 +28,19 @@ export function useWallet() {
   const [availableWallets, setAvailableWallets] = useState<WalletWithStarknetFeatures[]>([]);
   const [showModal, setShowModal] = useState(false);
 
-  // Discover wallets: combine starknet-discovery with manual scan
+  // Discover wallets
   useEffect(() => {
     const discovered: WalletWithStarknetFeatures[] = [];
     const seen = new Set<string>();
 
-    const addWallet = (name: string, wallet: WalletWithStarknetFeatures) => {
+    const addWallet = (name: string, w: WalletWithStarknetFeatures) => {
       const key = name.toLowerCase();
       if (!seen.has(key)) {
         seen.add(key);
-        discovered.push(wallet);
+        discovered.push(w);
       }
     };
 
-    // 1. Starknet discovery store (catches starknet-flavored wallets)
     const store: Store = createStore({ eip1193Adapters: [] });
     for (const w of store.getWallets()) {
       addWallet(w.name, w);
@@ -51,8 +50,8 @@ export function useWallet() {
       setAvailableWallets([...discovered]);
     });
 
-    // 2. Manual scan: check window.okxwallet
-    const scan = async () => {
+    // Also scan window.starknet and window.okxwallet
+    setTimeout(() => {
       const sn = (window as any).starknet;
       if (sn) {
         const wallets = Array.isArray(sn) ? sn : [sn];
@@ -60,24 +59,10 @@ export function useWallet() {
           if (w?.name) addWallet(w.name, w as any);
         }
       }
-
-      // Check window.okxwallet specifically
-      const okx = (window as any).okxwallet;
-      if (okx?.starknet) {
-        const name = okx.starknet.name || "OKX Wallet";
-        addWallet(name, okx.starknet as any);
-      }
-
       setAvailableWallets([...discovered]);
-    };
+    }, 500);
 
-    // Run scan after a small delay to let wallets inject
-    const timer = setTimeout(scan, 300);
-
-    return () => {
-      unsub();
-      clearTimeout(timer);
-    };
+    return () => unsub();
   }, []);
 
   const openConnectModal = useCallback(() => {
@@ -88,85 +73,91 @@ export function useWallet() {
     setWallet((prev) => ({ ...prev, isConnecting: true }));
 
     try {
-      // Try enabling the wallet
       const w = selectedWallet as any;
+
+      // Step 1: Try to enable/activate the wallet
       if (w.enable) {
         try { await w.enable(); } catch {}
       }
 
-      // Try WalletAccountV6.connect
-      let myWA: WalletAccountV6;
-      try {
-        myWA = await WalletAccountV6.connect(mainnetProvider, selectedWallet);
-      } catch {
-        // Fallback: try to get accounts via request
-        let address = "";
-        if (w.request) {
-          try {
-            const accounts = await w.request({ method: "starknet_requestAccounts" });
-            address = Array.isArray(accounts) ? accounts[0] : accounts;
-          } catch {
-            try {
-              const accounts = await w.request({ method: "wallet_requestAccounts" });
-              address = Array.isArray(accounts) ? accounts[0] : accounts?.accounts?.[0] || "";
-            } catch {}
-          }
-        }
-
-        if (!address) {
-          // Try starknet_accounts
-          try {
-            const accounts = await w.request({ method: "starknet_accounts" });
-            address = Array.isArray(accounts) ? accounts[0] : accounts?.accounts?.[0] || "";
-          } catch {}
-        }
-
-        if (!address) throw new Error("Could not get wallet address");
-
-        // Create a minimal wallet account without WalletAccountV6
-        address = validateAndParseAddress(address);
-
-        setWallet({
-          isConnected: true, isConnecting: false,
-          address, chainId: SNconstants.StarknetChainId.SN_MAIN,
-          walletName: w.name || selectedWallet.name, walletAccount: null,
-        });
-        setShowModal(false);
-        return;
-      }
-
-      // WalletAccountV6 connected - get accounts
-      const result = await (selectedWallet as any).request({ method: "starknet_requestAccounts" }).catch(async () => {
-        return await (selectedWallet as any).request({ method: "wallet_requestAccounts" });
-      });
-
+      // Step 2: Get accounts - try multiple methods
       let address = "";
-      if (typeof result === "string") {
-        throw new Error("Wallet returned invalid format");
-      }
-      if (Array.isArray(result)) {
-        address = validateAndParseAddress(result[0]);
-      } else if (result?.accounts) {
-        address = validateAndParseAddress(result.accounts[0]);
-      } else if (myWA.address) {
-        address = validateAndParseAddress(myWA.address);
+      const methods = [
+        "starknet_requestAccounts",
+        "wallet_requestAccounts",
+        "eth_requestAccounts",
+        "starknet_accounts",
+        "eth_accounts",
+      ];
+
+      for (const method of methods) {
+        try {
+          if (!w.request) continue;
+          const result = await w.request({ method });
+          console.log(`[${method}] result:`, result);
+
+          if (Array.isArray(result) && result.length > 0) {
+            address = result[0];
+            break;
+          } else if (result?.accounts?.length > 0) {
+            address = result.accounts[0];
+            break;
+          } else if (typeof result === "string" && result.startsWith("0x")) {
+            address = result;
+            break;
+          }
+        } catch (e) {
+          console.log(`[${method}] failed:`, e);
+        }
       }
 
-      if (!address) throw new Error("Could not get address from wallet");
+      // Step 3: Try myAccounts / selectedAddress
+      if (!address && w.account?.address) {
+        address = w.account.address;
+      }
+      if (!address && w.selectedAddress) {
+        address = w.selectedAddress;
+      }
 
-      let chainId = SNconstants.StarknetChainId.SN_MAIN;
+      if (!address) throw new Error("No accounts found. Is your wallet unlocked?");
+
+      // Step 4: Validate address
       try {
-        const cid = await (selectedWallet as any).request({ method: "wallet_requestChainId" });
-        chainId = cid;
+        address = validateAndParseAddress(address);
       } catch {}
 
+      // Step 5: Get chain ID
+      let chainId = SNconstants.StarknetChainId.SN_MAIN;
+      try {
+        if (w.request) {
+          const cid = await w.request({ method: "wallet_requestChainId" });
+          if (cid) chainId = cid;
+        }
+      } catch {}
+
+      // Step 6: Try to create WalletAccountV6 for STRK20 support
+      let walletAccount: WalletAccountV6 | null = null;
+      try {
+        walletAccount = await WalletAccountV6.connect(mainnetProvider, selectedWallet);
+        console.log("WalletAccountV6 created:", walletAccount);
+      } catch (e) {
+        console.log("WalletAccountV6 failed (STRK20 not available):", e);
+      }
+
+      // Step 7: Set connected state
       setWallet({
-        isConnected: true, isConnecting: false,
-        address, chainId, walletName: selectedWallet.name, walletAccount: myWA,
+        isConnected: true,
+        isConnecting: false,
+        address,
+        chainId,
+        walletName: w.name || selectedWallet.name,
+        walletAccount,
       });
       setShowModal(false);
+
     } catch (e: any) {
-      console.error("Connection failed:", e?.message ?? e);
+      console.error("Wallet connection error:", e);
+      alert("Connection failed: " + (e?.message ?? String(e)));
       setWallet((prev) => ({ ...prev, isConnecting: false }));
     }
   }, []);
@@ -174,29 +165,6 @@ export function useWallet() {
   const disconnect = useCallback(() => {
     setWallet({ isConnected: false, isConnecting: false, address: null, chainId: null, walletName: null, walletAccount: null });
   }, []);
-
-  // Auto-reconnect: check if any wallet is already authorized
-  useEffect(() => {
-    const reconnect = async () => {
-      const sn = (window as any).starknet;
-      if (!sn) return;
-      const wallets = Array.isArray(sn) ? sn : [sn];
-      for (const w of wallets) {
-        try {
-          if (w.request) {
-            const accounts = await w.request({ method: "starknet_accounts" });
-            const addr = Array.isArray(accounts) ? accounts[0] : accounts?.accounts?.[0];
-            if (addr) {
-              // Reconnect with this wallet
-              connectWallet(w);
-              return;
-            }
-          }
-        } catch {}
-      }
-    };
-    reconnect();
-  }, [connectWallet]);
 
   return { ...wallet, availableWallets, showModal, openConnectModal, connectWallet, disconnect, setShowModal };
 }

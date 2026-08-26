@@ -159,8 +159,10 @@ export default function DashboardPage() {
     setCompoundEnabled(!compoundEnabled);
   };
 
-  const handleConnect = (w: WalletWithStarknetFeatures) => {
-    connectWallet(w);
+  const handleConnect = async (w: WalletWithStarknetFeatures) => {
+    await connectWallet(w);
+    // Force re-render check
+    console.log("After connect - isConnected:", isConnected, "address:", address);
   };
 
   const wrap: React.CSSProperties = { maxWidth: "var(--max-width)", margin: "0 auto", padding: "0 1.5rem" };
