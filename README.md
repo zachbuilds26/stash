@@ -1,8 +1,17 @@
-# Starknet Privacy Starter Kit
+# Stash
 
-A lean Next.js starter for building privacy dApps on Starknet with [STRK20](https://eprint.iacr.org/2026/474) via `WalletAccountV6` (starknet.js v10). Shield, unshield, privately transfer, read shielded balances, and run an anonymizer (`privacy_invoke`) — all through the user's wallet, never touching a viewing key.
+Private autonomous DeFi on Starknet. Shielded yield automation — your vault, your strategy, nobody sees.
 
-> Demo defaults (fixed token, fixed amounts, and an *echo* helper that just round-trips) are marked `DEMO` in the code — swap them for your own.
+## What is Stash?
+
+Stash is a privacy-first auto-compounder built on STRK20. Users shield their tokens into a vault, and a bot automatically compounds yield rewards back into the shielded pool. The strategy, positions, and earnings stay completely hidden from the public.
+
+## Features
+
+- **Shielded Vault** — Deposit tokens into a private vault using STRK20
+- **Auto-Compounding** — Bot automatically reinvests yield rewards
+- **Complete Privacy** — Strategy, positions, and earnings are hidden
+- **Non-Custodial** — You control your keys, your funds
 
 ## Quick start
 
@@ -16,25 +25,21 @@ Needs a free [Alchemy](https://alchemy.com) Starknet RPC key and a privacy-enabl
 
 ## What's inside
 
-- **Connect** — `get-starknet` v6 discovery + wallet picker, with `eip1193Adapters: []` to stop MetaMask popups → `SelectWallet.tsx`
-- **Actions** — shield / unshield / private transfer / echo / balances via `strk20InvokeTransaction` → `WalletAccountV6Tag.tsx`
-- **Config** — token, RPC providers, helper addresses (all `DEMO`-labelled) → `src/utils/constants.ts`
-- **Anonymizer** — a minimal `privacy_invoke` contract you can deploy from the UI → `cairo/src/lib.cairo`
+- **Connect** — `get-starknet` v6 discovery + wallet picker
+- **Actions** — shield / unshield / private transfer / balances via `strk20InvokeTransaction`
+- **Config** — token, RPC providers, helper addresses
+- **Anonymizer** — a minimal `privacy_invoke` contract you can deploy from the UI
 
-Stack: Next.js 16 · React 19 · TypeScript · starknet.js 10 · zustand. No component framework.
-
-## Gotchas worth knowing
-
-- **Placeholders are literal strings.** In the `invoke` action, `"OPEN"`, `"${poolAddress}"`, `"${openNoteIds[0]}"` are substituted by the wallet — never `num.toHex` them. Only real token/amounts get hex-normalized.
-- The echo helper is a **no-op demo** — replace its body with a real action (swap/vault/lend); the `privacy_invoke` shape stays the same. You own the tests and audit.
-- Ready wallet works today (Xverse's Wallet API is landing); the app degrades gracefully for others.
+Stack: Next.js 16 · React 19 · TypeScript · starknet.js 10 · zustand.
 
 ## Deploy
 
-Standard Next.js on [Vercel](https://vercel.com/new) — set `NEXT_PUBLIC_PROVIDER_URL` (and optionally `NEXT_PUBLIC_STRK20_ECHO_HELPER_SEPOLIA`).
+Standard Next.js on [Vercel](https://vercel.com/new) — set `NEXT_PUBLIC_PROVIDER_URL`.
 
 ## Links
 
-[STRK20 by example](https://strk20-by-example.org/) · [Privacy SDK](https://github.com/starkware-libs/starknet-privacy) · [WalletAccount guide](https://starknet-js.com/docs/next/guides/account/walletAccount/#with-get-starknet-v6)
+[STRK20 by example](https://strk20-by-example.org/) · [Privacy SDK](https://github.com/starkware-libs/starknet-privacy) · [Hackathon](https://strk20.starknet.io/hackathon)
 
-Bootstrapped from [PhilippeR26/Starknet-WalletAccount](https://github.com/PhilippeR26/Starknet-WalletAccount).
+## License
+
+MIT
