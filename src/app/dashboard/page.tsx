@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useWallet } from "@/lib/wallet";
+import WalletModal from "@/lib/WalletModal";
 
 const SUPPORTED_TOKENS = [
   { symbol: "STRK", name: "StarkNet", icon: "S", color: "#e63946" },
@@ -62,8 +64,18 @@ type Tab = "shield" | "unshield" | "compound";
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [walletConnected, setWalletConnected] = useState(false);
-  const [walletAddress, setWalletAddress] = useState("");
+  const {
+    isConnected,
+    isConnecting,
+    address,
+    availableWallets,
+    showModal,
+    openConnectModal,
+    connectWallet,
+    disconnect,
+    setShowModal,
+  } = useWallet();
+
   const [activeTab, setActiveTab] = useState<Tab>("shield");
   const [selectedToken, setSelectedToken] = useState(0);
   const [amount, setAmount] = useState("");
@@ -72,24 +84,12 @@ export default function DashboardPage() {
   const [shieldedBalance, setShieldedBalance] = useState("0.00");
   const [totalEarned, setTotalEarned] = useState("0.00");
 
-  const connectWallet = () => {
-    const mockAddress = "0x" + Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
-    setWalletAddress(mockAddress);
-    setWalletConnected(true);
-  };
-
-  const disconnectWallet = () => {
-    setWalletConnected(false);
-    setWalletAddress("");
-    setShieldedBalance("0.00");
-    setTotalEarned("0.00");
-    setCompoundEnabled(false);
-  };
-
   const copyAddress = () => {
-    navigator.clipboard.writeText(walletAddress);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (address) {
+      navigator.clipboard.writeText(address);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   const handleShield = () => {
@@ -116,6 +116,15 @@ export default function DashboardPage() {
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
 
+      {/* Wallet Modal */}
+      <WalletModal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        wallets={availableWallets}
+        onConnect={connectWallet}
+        isConnecting={isConnecting}
+      />
+
       {/* Header */}
       <header style={{ borderBottom: "1px solid var(--border-color-default)", padding: "1rem 0" }}>
         <div style={{ ...wrap, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -126,21 +135,21 @@ export default function DashboardPage() {
             </svg>
             <span style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text-heading)" }}>STASH</span>
           </div>
-          {walletConnected ? (
+          {isConnected ? (
             <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", background: "var(--surface-raised)", padding: "0.5rem 1rem", fontSize: "0.8125rem", color: "var(--text-heading)" }}>
                 <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#22c55e" }} />
-                {walletAddress.slice(0, 6)}...{walletAddress.slice(-4)}
+                {address?.slice(0, 6)}...{address?.slice(-4)}
                 <button onClick={copyAddress} style={{ background: "none", border: "none", color: "var(--text-muted)", cursor: "pointer", padding: 2 }}>
                   {copied ? "✓" : <CopyIcon />}
                 </button>
               </div>
-              <button onClick={disconnectWallet} style={{ background: "none", border: "1px solid var(--border-color-default)", color: "var(--text-muted)", padding: "0.5rem 1rem", fontSize: "0.75rem", cursor: "pointer", fontFamily: "var(--font-mono)" }}>
+              <button onClick={disconnect} style={{ background: "none", border: "1px solid var(--border-color-default)", color: "var(--text-muted)", padding: "0.5rem 1rem", fontSize: "0.75rem", cursor: "pointer", fontFamily: "var(--font-mono)" }}>
                 Disconnect
               </button>
             </div>
           ) : (
-            <button onClick={connectWallet} className="button-primary" style={{ height: "2.5rem", padding: "0 1.25rem" }}>
+            <button onClick={openConnectModal} className="button-primary" style={{ height: "2.5rem", padding: "0 1.25rem" }}>
               <WalletIcon />
               <span className="text-label-200" style={{ fontSize: "0.75rem" }}>Connect Wallet</span>
             </button>
@@ -150,13 +159,12 @@ export default function DashboardPage() {
 
       {/* Main */}
       <main style={{ flex: 1, padding: "3rem 0" }}>
-        {!walletConnected ? (
-          /* Connect prompt */
+        {!isConnected ? (
           <div style={{ ...wrap, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "60vh", textAlign: "center" }}>
             <ShieldIcon style={{ width: 64, height: 64, color: "var(--surface-action)", marginBottom: "2rem" }} />
             <h1 style={{ fontSize: "2rem", fontWeight: 600, color: "var(--text-heading)", marginBottom: "1rem" }}>Connect Your Wallet</h1>
             <p style={{ color: "var(--text-muted)", marginBottom: "2rem", maxWidth: "24rem" }}>Connect your Starknet wallet to start shielding tokens and earning yield.</p>
-            <button onClick={connectWallet} className="button-primary" style={{ height: "3rem", padding: "0 2rem" }}>
+            <button onClick={openConnectModal} className="button-primary" style={{ height: "3rem", padding: "0 2rem" }}>
               <WalletIcon />
               <span className="text-label-200">Connect Wallet</span>
             </button>
@@ -187,7 +195,6 @@ export default function DashboardPage() {
 
             {/* Action panel */}
             <div style={{ ...card, maxWidth: "32rem" }}>
-              {/* Tabs */}
               <div style={{ display: "flex", gap: "0", marginBottom: "1.5rem", borderBottom: "1px solid var(--border-color-default)" }}>
                 {([["shield", "Shield"], ["unshield", "Unshield"], ["compound", "Compound"]] as const).map(([key, label]) => (
                   <button
@@ -204,7 +211,6 @@ export default function DashboardPage() {
                 ))}
               </div>
 
-              {/* Token selector */}
               <div style={{ marginBottom: "1rem" }}>
                 <label style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "block", marginBottom: "0.5rem" }}>Token</label>
                 <div style={{ display: "flex", gap: "0.5rem" }}>
@@ -226,7 +232,6 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Amount input */}
               {activeTab !== "compound" && (
                 <div style={{ marginBottom: "1rem" }}>
                   <label style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "block", marginBottom: "0.5rem" }}>Amount</label>
@@ -253,7 +258,6 @@ export default function DashboardPage() {
                 </div>
               )}
 
-              {/* Compound toggle */}
               {activeTab === "compound" && (
                 <div style={{ marginBottom: "1.5rem" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "1rem", background: "var(--surface-raised)", border: "1px solid var(--border-color-default)" }}>
@@ -283,7 +287,6 @@ export default function DashboardPage() {
                 </div>
               )}
 
-              {/* Action button */}
               <button
                 onClick={activeTab === "shield" ? handleShield : activeTab === "unshield" ? handleUnshield : toggleCompound}
                 className="button-primary"
@@ -295,7 +298,6 @@ export default function DashboardPage() {
                 <ArrowIcon style={{ transform: "rotate(90deg)" }} />
               </button>
 
-              {/* Privacy notice */}
               <div style={{ marginTop: "1rem", padding: "0.75rem", background: "var(--surface-raised)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
                 <ShieldIcon style={{ width: 16, height: 16, color: "var(--surface-action)" }} />
                 <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Your balance and activity are private</span>
@@ -326,7 +328,6 @@ export default function DashboardPage() {
         )}
       </main>
 
-      {/* Footer */}
       <footer style={{ borderTop: "1px solid var(--border-color-default)", padding: "1rem 0" }}>
         <div style={{ ...wrap, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Stash — Private DeFi on Starknet</span>
