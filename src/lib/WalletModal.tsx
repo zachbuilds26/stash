@@ -11,6 +11,19 @@ interface WalletModalProps {
 export default function WalletModal({ isOpen, onClose, wallets, onConnect, isConnecting }: WalletModalProps) {
   if (!isOpen) return null;
 
+  const getWalletInfo = (w: any) => {
+    const name = w._name || w.name || "Unknown Wallet";
+    const icon = w.icon || w._StarknetWindowObject?.icon;
+    const type = w._type || "unknown";
+
+    let chain = "Starknet";
+    if (type === "metamask") chain = "EVM (MetaMask)";
+    if (type === "coinbase") chain = "EVM (Coinbase)";
+    if (type === "okx-evm") chain = "EVM (OKX)";
+
+    return { name, icon, type, chain };
+  };
+
   return (
     <div
       style={{
@@ -37,7 +50,6 @@ export default function WalletModal({ isOpen, onClose, wallets, onConnect, isCon
           overflow: "auto",
         }}
       >
-        {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
           <h3 style={{ fontSize: "1.125rem", fontWeight: 600, color: "var(--text-heading)" }}>Connect Wallet</h3>
           <button
@@ -56,13 +68,10 @@ export default function WalletModal({ isOpen, onClose, wallets, onConnect, isCon
           </button>
         </div>
 
-        {/* Wallet list */}
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {wallets.length > 0 ? (
             wallets.map((wallet, i) => {
-              const name = wallet.name || wallet._StarknetWindowObject?.name || `Wallet ${i + 1}`;
-              const icon = wallet.icon || wallet._StarknetWindowObject?.icon;
-
+              const info = getWalletInfo(wallet);
               return (
                 <button
                   key={i}
@@ -94,8 +103,8 @@ export default function WalletModal({ isOpen, onClose, wallets, onConnect, isCon
                     e.currentTarget.style.background = "var(--surface-raised)";
                   }}
                 >
-                  {icon ? (
-                    <img src={icon} alt={name} style={{ width: 32, height: 32, borderRadius: 4 }} />
+                  {info.icon ? (
+                    <img src={info.icon} alt={info.name} style={{ width: 32, height: 32, borderRadius: 4 }} />
                   ) : (
                     <div
                       style={{
@@ -111,10 +120,13 @@ export default function WalletModal({ isOpen, onClose, wallets, onConnect, isCon
                         color: "var(--surface-action)",
                       }}
                     >
-                      {name.charAt(0)}
+                      {info.name.charAt(0)}
                     </div>
                   )}
-                  <span>{name}</span>
+                  <div style={{ textAlign: "left" }}>
+                    <div>{info.name}</div>
+                    <div style={{ fontSize: "0.6875rem", color: "var(--text-muted)" }}>{info.chain}</div>
+                  </div>
                   {isConnecting && (
                     <span style={{ marginLeft: "auto", color: "var(--text-muted)", fontSize: "0.75rem" }}>Connecting...</span>
                   )}
@@ -123,15 +135,42 @@ export default function WalletModal({ isOpen, onClose, wallets, onConnect, isCon
             })
           ) : (
             <div style={{ textAlign: "center", padding: "2rem" }}>
-              <p style={{ color: "var(--text-muted)", marginBottom: "1rem" }}>No wallets found</p>
-              <p style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                Install a Starknet wallet like Ready or Argent to connect.
+              <p style={{ color: "var(--text-muted)", marginBottom: "1rem" }}>No wallets detected</p>
+              <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", lineHeight: 1.6 }}>
+                Install a wallet that supports Starknet:
               </p>
+              <div style={{ marginTop: "1rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                {[
+                  { name: "OKX Wallet", url: "https://www.okx.com/web3" },
+                  { name: "Ready Wallet", url: "https://www.ready.co/" },
+                  { name: "Argent", url: "https://www.argent.xyz/" },
+                ].map((w) => (
+                  <a
+                    key={w.name}
+                    href={w.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      padding: "0.75rem",
+                      background: "var(--surface-raised)",
+                      border: "1px solid var(--border-color-default)",
+                      color: "var(--surface-action)",
+                      fontSize: "0.8125rem",
+                      fontWeight: 600,
+                      textDecoration: "none",
+                      transition: "border-color 0.2s",
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.borderColor = "var(--surface-action)")}
+                    onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border-color-default)")}
+                  >
+                    Get {w.name}
+                  </a>
+                ))}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Help text */}
         <p style={{ fontSize: "0.6875rem", color: "var(--text-muted)", marginTop: "1.5rem", textAlign: "center", lineHeight: 1.5 }}>
           By connecting, you agree to Stash&apos;s Terms of Service
         </p>
