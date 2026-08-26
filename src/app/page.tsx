@@ -137,9 +137,14 @@ export default function Page() {
             </svg>
             <span style={{ fontSize: "1.125rem", fontWeight: 600, color: "var(--text-heading)" }}>STASH</span>
           </div>
-          <a href="#features" className="button-secondary" style={{ height: "2.25rem", padding: "0 1rem", fontSize: "0.75rem" }}>
-            Learn More
-          </a>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            <a href="#features" className="button-secondary" style={{ height: "2.25rem", padding: "0 1rem", fontSize: "0.75rem" }}>
+              Learn More
+            </a>
+            <a href="/dashboard" className="button-primary" style={{ height: "2.25rem", padding: "0 1rem", fontSize: "0.75rem" }}>
+              <span className="text-label-200" style={{ fontSize: "0.6875rem" }}>Launch App</span>
+            </a>
+          </div>
         </div>
       </header>
 
@@ -153,8 +158,8 @@ export default function Page() {
           <p className="text-paragraph-100" style={{ marginBottom: "2.5rem", maxWidth: "36rem", margin: "0 auto 2.5rem" }}>
             Shield your tokens. Earn yield. Nobody sees your strategy, positions, or earnings.
           </p>
-          <a href="#features" className="button-primary animate-pulse-glow" style={{ height: "3rem", padding: "0 2rem" }}>
-            <span className="text-label-200">Get Started</span>
+          <a href="/dashboard" className="button-primary animate-pulse-glow" style={{ height: "3rem", padding: "0 2rem" }}>
+            <span className="text-label-200">Launch App</span>
             <ArrowIcon />
           </a>
         </div>
