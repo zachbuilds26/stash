@@ -34,40 +34,35 @@ export default function WalletModal({ isOpen, onClose, wallets, onConnect, isCon
 
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {wallets.length > 0 ? (
-            wallets.map((wallet, i) => {
-              const name = wallet.name || "Starknet Wallet";
-              const icon = wallet.icon;
-              return (
-                <button
-                  key={i}
-                  onClick={() => onConnect(wallet)}
-                  disabled={isConnecting}
-                  style={{
-                    display: "flex", alignItems: "center", gap: "1rem", padding: "1rem",
-                    background: "var(--surface-raised)", border: "1px solid var(--border-color-default)",
-                    color: "var(--text-heading)", cursor: isConnecting ? "wait" : "pointer",
-                    fontFamily: "var(--font-mono)", fontSize: "0.875rem", fontWeight: 500,
-                    transition: "border-color 0.2s, background 0.2s", opacity: isConnecting ? 0.6 : 1,
-                  }}
-                  onMouseEnter={(e) => { if (!isConnecting) { e.currentTarget.style.borderColor = "var(--surface-action)"; e.currentTarget.style.background = "var(--surface-elevated)"; } }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border-color-default)"; e.currentTarget.style.background = "var(--surface-raised)"; }}
-                >
-                  {icon ? (
-                    <img src={icon} alt={name} style={{ width: 32, height: 32, borderRadius: 4 }} />
-                  ) : (
-                    <div style={{ width: 32, height: 32, borderRadius: 4, background: "var(--surface-elevated)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.75rem", fontWeight: 700, color: "var(--surface-action)" }}>
-                      {name.charAt(0)}
-                    </div>
-                  )}
-                  <span>{name}</span>
-                  {isConnecting && <span style={{ marginLeft: "auto", color: "var(--text-muted)", fontSize: "0.75rem" }}>Connecting...</span>}
-                </button>
-              );
-            })
+            wallets.map((wallet, i) => (
+              <button
+                key={i}
+                onClick={() => onConnect(wallet)}
+                disabled={isConnecting}
+                style={{
+                  display: "flex", alignItems: "center", gap: "1rem", padding: "1rem",
+                  background: "var(--surface-raised)", border: "1px solid var(--border-color-default)",
+                  color: "var(--text-heading)", cursor: isConnecting ? "wait" : "pointer",
+                  fontFamily: "var(--font-mono)", fontSize: "0.875rem", fontWeight: 500,
+                  transition: "border-color 0.2s, background 0.2s", opacity: isConnecting ? 0.6 : 1,
+                }}
+                onMouseEnter={(e) => { if (!isConnecting) { e.currentTarget.style.borderColor = "var(--surface-action)"; e.currentTarget.style.background = "var(--surface-elevated)"; } }}
+                onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border-color-default)"; e.currentTarget.style.background = "var(--surface-raised)"; }}
+              >
+                <div style={{ width: 32, height: 32, borderRadius: 4, background: "var(--surface-elevated)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.75rem", fontWeight: 700, color: "var(--surface-action)" }}>
+                  {wallet.name.charAt(0)}
+                </div>
+                <div>
+                  <div>{wallet.name}</div>
+                  <div style={{ fontSize: "0.6875rem", color: "var(--text-muted)" }}>{wallet.source === "starknet" ? "Starknet" : "Browser Wallet"}</div>
+                </div>
+                {isConnecting && <span style={{ marginLeft: "auto", color: "var(--text-muted)", fontSize: "0.75rem" }}>Connecting...</span>}
+              </button>
+            ))
           ) : (
             <div style={{ textAlign: "center", padding: "2rem" }}>
               <p style={{ color: "var(--text-muted)", marginBottom: "0.5rem" }}>No wallets detected</p>
-              <p style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Install a Starknet wallet to connect.</p>
+              <p style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Install a wallet that supports Starknet.</p>
             </div>
           )}
         </div>
