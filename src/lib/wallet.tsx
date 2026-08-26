@@ -1,19 +1,31 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
+import { RpcProvider, WalletAccountV6, constants as SNconstants, num, validateAndParseAddress } from "starknet";
+import type { WALLET_API } from "@starknet-io/types-js";
+import { createStore, type Store } from "@starknet-io/get-starknet-discovery";
+import type { WalletWithStarknetFeatures } from "@starknet-io/get-starknet-wallet-standard/features";
 
-interface WalletState {
+// Normalize wallet identifiers for matching
+function normalizeId(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+// STRK token address on Starknet mainnet
+export const STRK_TOKEN = "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
+
+// Frontend provider - mainnet RPC
+export const mainnetProvider = new RpcProvider({
+  nodeUrl: "https://starknet-mainnet.public.blastapi.io/rpc/v0_7",
+});
+
+export interface WalletState {
   isConnected: boolean;
   isConnecting: boolean;
   address: string | null;
   chainId: string | null;
   walletName: string | null;
-}
-
-interface DetectedWallet {
-  name: string;
-  provider: any;
-  icon?: string;
+  walletAccount: WalletAccountV6 | null;
 }
 
 export function useWallet() {
@@ -23,157 +35,99 @@ export function useWallet() {
     address: null,
     chainId: null,
     walletName: null,
+    walletAccount: null,
   });
 
-  const [availableWallets, setAvailableWallets] = useState<DetectedWallet[]>([]);
+  const [availableWallets, setAvailableWallets] = useState<WalletWithStarknetFeatures[]>([]);
   const [showModal, setShowModal] = useState(false);
+  const [store, setStore] = useState<Store | null>(null);
 
-  // Detect all wallets in browser
-  const discoverWallets = useCallback(async () => {
-    if (typeof window === "undefined") return [];
-
-    const wallets: DetectedWallet[] = [];
-    const seen = new Set<string>();
-
-    const addWallet = (name: string, provider: any) => {
-      if (!seen.has(name) && provider) {
-        seen.add(name);
-        wallets.push({ name, provider });
-      }
-    };
-
-    // 1. Check window.ethereum (EIP-6963 providers array)
-    const eth = window.ethereum as any;
-    if (eth?.providers && Array.isArray(eth.providers)) {
-      for (const p of eth.providers) {
-        const name = p.name || p.info?.name || p._metamask?.isMetaMask ? "MetaMask" : null;
-        if (name) addWallet(name, p);
-      }
-    }
-
-    // 2. Check single ethereum provider
-    if (eth) {
-      if (eth.isMetaMask) addWallet("MetaMask", eth);
-      else if (eth.isOkxWallet || eth._isOkxWallet) addWallet("OKX Wallet", eth);
-      else if (eth.isCoinbaseWallet) addWallet("Coinbase Wallet", eth);
-      else if (eth.isBraveWallet) addWallet("Brave Wallet", eth);
-      else if (eth.isPhantom) addWallet("Phantom", eth);
-      else addWallet("Browser Wallet", eth);
-    }
-
-    // 3. Check OKX wallet
-    if ((window as any).okxwallet) {
-      const okx = (window as any).okxwallet;
-      if (okx.starknet) addWallet("OKX Wallet (Starknet)", okx.starknet);
-      if (!seen.has("OKX Wallet")) addWallet("OKX Wallet", okx);
-    }
-
-    // 4. Check starknet object
-    const sn = (window as any).starknet;
-    if (sn) {
-      const arr = Array.isArray(sn) ? sn : [sn];
-      for (const w of arr) {
-        const name = w.name || "Starknet Wallet";
-        addWallet(name, w);
-      }
-    }
-
-    setAvailableWallets(wallets);
-    return wallets;
+  // Create discovery store once on mount
+  useEffect(() => {
+    const s: Store = createStore({ eip1193Adapters: [] });
+    setStore(s);
+    setAvailableWallets(s.getWallets().slice());
+    const unsub = s.subscribe((next) => setAvailableWallets(next.slice()));
+    return () => unsub();
   }, []);
 
-  const openConnectModal = useCallback(async () => {
-    await discoverWallets();
-    setShowModal(true);
-  }, [discoverWallets]);
+  // Filter out MetaMask and Braavos
+  const pickable = availableWallets.filter((w) => {
+    const id = normalizeId(w.name);
+    return !id.includes("metamask") && !id.includes("braavos");
+  });
 
-  const connectWallet = useCallback(async (wallet: DetectedWallet) => {
+  const openConnectModal = useCallback(() => {
+    setShowModal(true);
+  }, []);
+
+  const connectWallet = useCallback(async (selectedWallet: WalletWithStarknetFeatures) => {
     setWallet((prev) => ({ ...prev, isConnecting: true }));
 
     try {
-      const provider = wallet.provider;
+      // Connect using WalletAccountV6 (same pattern as starter kit)
+      const myWA = await WalletAccountV6.connect(mainnetProvider, selectedWallet);
+
+      // Request accounts
+      const result = await (selectedWallet as any).request({ method: "wallet_requestAccounts" });
       let address = "";
-      let chainId = "";
-
-      // Try enabling first
-      if (provider.enable) {
-        try { await provider.enable(); } catch {}
+      if (typeof result === "string") {
+        throw new Error("Wallet not compatible");
+      }
+      if (Array.isArray(result)) {
+        address = validateAndParseAddress(result[0]);
+      } else if (result?.accounts) {
+        address = validateAndParseAddress(result.accounts[0]);
       }
 
-      // Try starknet methods
-      if (provider.account?.getAddress) {
-        try { address = await provider.account.getAddress(); } catch {}
-      }
-      if (provider.account?.getChainId) {
-        try { chainId = await provider.account.getChainId(); } catch {}
-      }
-
-      // Try request methods
-      if (!address && provider.request) {
-        try {
-          const accounts = await provider.request({ method: "eth_requestAccounts" });
-          address = accounts?.[0] || "";
-          const chain = await provider.request({ method: "eth_chainId" });
-          chainId = chain || "";
-        } catch {
-          try {
-            const accounts = await provider.request({ method: "wallet_requestAccounts" });
-            address = accounts?.[0] || "";
-          } catch {}
-        }
-      }
-
-      // Try starknet_requestAccounts
-      if (!address && provider.request) {
-        try {
-          const accounts = await provider.request({ method: "starknet_requestAccounts" });
-          address = Array.isArray(accounts) ? accounts[0] : accounts;
-        } catch {}
-      }
-
-      if (!address) throw new Error("Could not get wallet address");
+      // Get chain ID
+      let chainId = SNconstants.StarknetChainId.SN_MAIN;
+      try {
+        const cid = await (selectedWallet as any).request({ method: "wallet_requestChainId" });
+        chainId = cid;
+      } catch {}
 
       setWallet({
         isConnected: true,
         isConnecting: false,
         address,
-        chainId: chainId || "starknet-mainnet",
-        walletName: wallet.name,
+        chainId,
+        walletName: selectedWallet.name,
+        walletAccount: myWA,
       });
       setShowModal(false);
-    } catch (e) {
+    } catch (e: any) {
       console.error("Connection failed:", e);
-      setWallet((prev) => ({ ...prev, isConnecting: false }));
+      setWallet((prev) => ({ ...prev, isConnecting: false, isConnecting: false }));
     }
   }, []);
 
   const disconnect = useCallback(() => {
-    setWallet({ isConnected: false, isConnecting: false, address: null, chainId: null, walletName: null });
+    setWallet({
+      isConnected: false, isConnecting: false,
+      address: null, chainId: null, walletName: null, walletAccount: null,
+    });
   }, []);
 
   // Auto-reconnect on load
   useEffect(() => {
     const reconnect = async () => {
-      const wallets = await discoverWallets();
+      if (!store) return;
+      const wallets = store.getWallets();
       for (const w of wallets) {
+        const id = normalizeId(w.name);
+        if (id.includes("metamask") || id.includes("braavos")) continue;
         try {
-          const provider = w.provider;
-          if (provider.request) {
-            const accounts = await provider.request({ method: "eth_accounts" });
-            if (accounts?.[0]) {
-              const chain = await provider.request({ method: "eth_chainId" }).catch(() => "starknet-mainnet");
-              setWallet({
-                isConnected: true, isConnecting: false,
-                address: accounts[0], chainId: chain, walletName: w.name,
-              });
-              break;
-            }
+          const accounts = await (w as any).request({ method: "eth_accounts" });
+          if (accounts?.[0]) {
+            await connectWallet(w);
+            break;
           }
         } catch {}
       }
     };
     reconnect();
-  }, [discoverWallets]);
+  }, [store, connectWallet]);
 
-  return { ...wallet, availableWallets, showModal, openConnectModal, connectWallet, disconnect, setShowModal };
+  return { ...wallet, availableWallets: pickable, showModal, openConnectModal, connectWallet, disconnect, setShowModal };
 }

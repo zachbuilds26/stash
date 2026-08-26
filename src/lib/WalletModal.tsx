@@ -1,10 +1,12 @@
 "use client";
 
+import type { WalletWithStarknetFeatures } from "@starknet-io/get-starknet-wallet-standard/features";
+
 interface WalletModalProps {
   isOpen: boolean;
   onClose: () => void;
-  wallets: { name: string; provider: any; icon?: string }[];
-  onConnect: (wallet: { name: string; provider: any }) => void;
+  wallets: WalletWithStarknetFeatures[];
+  onConnect: (wallet: WalletWithStarknetFeatures) => void;
   isConnecting: boolean;
 }
 
@@ -49,21 +51,26 @@ export default function WalletModal({ isOpen, onClose, wallets, onConnect, isCon
                 onMouseEnter={(e) => { if (!isConnecting) { e.currentTarget.style.borderColor = "var(--surface-action)"; e.currentTarget.style.background = "var(--surface-elevated)"; } }}
                 onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border-color-default)"; e.currentTarget.style.background = "var(--surface-raised)"; }}
               >
-                <div style={{
-                  width: 32, height: 32, borderRadius: 4, background: "var(--surface-elevated)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: "0.875rem", fontWeight: 700, color: "var(--surface-action)",
-                }}>
-                  {w.name.charAt(0)}
-                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {w.icon ? (
+                  <img src={w.icon} alt="" style={{ width: 32, height: 32, borderRadius: 4 }} />
+                ) : (
+                  <div style={{
+                    width: 32, height: 32, borderRadius: 4, background: "var(--surface-elevated)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: "0.875rem", fontWeight: 700, color: "var(--surface-action)",
+                  }}>
+                    {w.name.charAt(0)}
+                  </div>
+                )}
                 <span>{w.name}</span>
                 {isConnecting && <span style={{ marginLeft: "auto", color: "var(--text-muted)", fontSize: "0.75rem" }}>Connecting...</span>}
               </button>
             ))
           ) : (
             <div style={{ textAlign: "center", padding: "2rem" }}>
-              <p style={{ color: "var(--text-muted)", marginBottom: "0.5rem" }}>No wallets detected</p>
-              <p style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Install a wallet that supports Starknet.</p>
+              <p style={{ color: "var(--text-muted)", marginBottom: "0.5rem" }}>No Starknet wallet detected</p>
+              <p style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Install a Starknet wallet like Argent X or Braavos.</p>
             </div>
           )}
         </div>

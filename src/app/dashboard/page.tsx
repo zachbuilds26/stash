@@ -1,15 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useWallet } from "@/lib/wallet";
+import { useWallet, mainnetProvider, STRK_TOKEN, ETH_TOKEN, USDC_TOKEN } from "@/lib/wallet";
+import { TOKENS, shieldTokens, unshieldTokens, queryBalances, parseAmount, fmtAmount, type TxResult } from "@/lib/strk20";
 import WalletModal from "@/lib/WalletModal";
-
-const SUPPORTED_TOKENS = [
-  { symbol: "STRK", name: "StarkNet", icon: "S", color: "#e63946" },
-  { symbol: "ETH", name: "Ethereum", icon: "E", color: "#627eea" },
-  { symbol: "USDC", name: "USD Coin", icon: "U", color: "#2775ca" },
-];
+import type { WalletWithStarknetFeatures } from "@starknet-io/get-starknet-wallet-standard/features";
 
 function WalletIcon({ style }: { style?: React.CSSProperties }) {
   return (
@@ -62,18 +58,19 @@ function CopyIcon() {
 
 type Tab = "shield" | "unshield" | "compound";
 
+type ActivityEntry = {
+  type: "shield" | "unshield";
+  token: string;
+  amount: string;
+  time: string;
+  result: TxResult;
+};
+
 export default function DashboardPage() {
   const router = useRouter();
   const {
-    isConnected,
-    isConnecting,
-    address,
-    availableWallets,
-    showModal,
-    openConnectModal,
-    connectWallet,
-    disconnect,
-    setShowModal,
+    isConnected, isConnecting, address, walletAccount, chainId,
+    availableWallets, showModal, openConnectModal, connectWallet, disconnect, setShowModal,
   } = useWallet();
 
   const [activeTab, setActiveTab] = useState<Tab>("shield");
@@ -83,6 +80,9 @@ export default function DashboardPage() {
   const [copied, setCopied] = useState(false);
   const [shieldedBalance, setShieldedBalance] = useState("0.00");
   const [totalEarned, setTotalEarned] = useState("0.00");
+  const [txPending, setTxPending] = useState(false);
+  const [txResult, setTxResult] = useState<TxResult | null>(null);
+  const [activity, setActivity] = useState<ActivityEntry[]>([]);
 
   const copyAddress = () => {
     if (address) {
@@ -92,22 +92,62 @@ export default function DashboardPage() {
     }
   };
 
-  const handleShield = () => {
-    if (!amount || parseFloat(amount) <= 0) return;
-    const newBalance = parseFloat(shieldedBalance) + parseFloat(amount);
-    setShieldedBalance(newBalance.toFixed(4));
-    setAmount("");
+  const handleShield = async () => {
+    if (!walletAccount || !amount || parseFloat(amount) <= 0) return;
+    const token = TOKENS[selectedToken];
+    const parsedAmount = parseAmount(amount, token.decimals);
+    if (parsedAmount <= 0n) return;
+
+    setTxPending(true);
+    setTxResult(null);
+    try {
+      const result = await shieldTokens(walletAccount, token.address, parsedAmount, mainnetProvider);
+      setTxResult(result);
+
+      if (result.status === "ok" || result.status === "pending") {
+        const newBalance = parseFloat(shieldedBalance) + parseFloat(amount);
+        setShieldedBalance(newBalance.toFixed(4));
+        setActivity((prev) => [{ type: "shield", token: token.symbol, amount, time: "Just now", result }, ...prev]);
+        setAmount("");
+      }
+    } catch (e: any) {
+      setTxResult({ status: "error", title: "Shield failed", note: e?.message });
+    } finally {
+      setTxPending(false);
+    }
   };
 
-  const handleUnshield = () => {
-    if (!amount || parseFloat(amount) <= 0) return;
-    const newBalance = Math.max(0, parseFloat(shieldedBalance) - parseFloat(amount));
-    setShieldedBalance(newBalance.toFixed(4));
-    setAmount("");
+  const handleUnshield = async () => {
+    if (!walletAccount || !address || !amount || parseFloat(amount) <= 0) return;
+    const token = TOKENS[selectedToken];
+    const parsedAmount = parseAmount(amount, token.decimals);
+    if (parsedAmount <= 0n) return;
+
+    setTxPending(true);
+    setTxResult(null);
+    try {
+      const result = await unshieldTokens(walletAccount, token.address, parsedAmount, address, mainnetProvider);
+      setTxResult(result);
+
+      if (result.status === "ok" || result.status === "pending") {
+        const newBalance = Math.max(0, parseFloat(shieldedBalance) - parseFloat(amount));
+        setShieldedBalance(newBalance.toFixed(4));
+        setActivity((prev) => [{ type: "unshield", token: token.symbol, amount, time: "Just now", result }, ...prev]);
+        setAmount("");
+      }
+    } catch (e: any) {
+      setTxResult({ status: "error", title: "Unshield failed", note: e?.message });
+    } finally {
+      setTxPending(false);
+    }
   };
 
   const toggleCompound = () => {
     setCompoundEnabled(!compoundEnabled);
+  };
+
+  const handleConnect = (w: WalletWithStarknetFeatures) => {
+    connectWallet(w);
   };
 
   const wrap: React.CSSProperties = { maxWidth: "var(--max-width)", margin: "0 auto", padding: "0 1.5rem" };
@@ -121,7 +161,7 @@ export default function DashboardPage() {
         isOpen={showModal}
         onClose={() => setShowModal(false)}
         wallets={availableWallets}
-        onConnect={connectWallet}
+        onConnect={handleConnect}
         isConnecting={isConnecting}
       />
 
@@ -175,12 +215,12 @@ export default function DashboardPage() {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "1rem", marginBottom: "2rem" }}>
               <div style={{ ...card, display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                 <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Shielded Balance</span>
-                <span style={{ fontSize: "2rem", fontWeight: 700, color: "var(--text-heading)" }}>{shieldedBalance} <span style={{ fontSize: "1rem", color: "var(--text-muted)" }}>{SUPPORTED_TOKENS[selectedToken].symbol}</span></span>
-                <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>≈ ${(parseFloat(shieldedBalance) * 0.42).toFixed(2)} USD</span>
+                <span style={{ fontSize: "2rem", fontWeight: 700, color: "var(--text-heading)" }}>{shieldedBalance} <span style={{ fontSize: "1rem", color: "var(--text-muted)" }}>{TOKENS[selectedToken].symbol}</span></span>
+                <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Private balance in pool</span>
               </div>
               <div style={{ ...card, display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                 <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Total Earned</span>
-                <span style={{ fontSize: "2rem", fontWeight: 700, color: "#22c55e" }}>+{totalEarned} <span style={{ fontSize: "1rem", color: "var(--text-muted)" }}>{SUPPORTED_TOKENS[selectedToken].symbol}</span></span>
+                <span style={{ fontSize: "2rem", fontWeight: 700, color: "#22c55e" }}>+{totalEarned} <span style={{ fontSize: "1rem", color: "var(--text-muted)" }}>{TOKENS[selectedToken].symbol}</span></span>
                 <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Auto-compounding</span>
               </div>
               <div style={{ ...card, display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -193,136 +233,173 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Action panel */}
-            <div style={{ ...card, maxWidth: "32rem" }}>
-              <div style={{ display: "flex", gap: "0", marginBottom: "1.5rem", borderBottom: "1px solid var(--border-color-default)" }}>
-                {([["shield", "Shield"], ["unshield", "Unshield"], ["compound", "Compound"]] as const).map(([key, label]) => (
-                  <button
-                    key={key}
-                    onClick={() => setActiveTab(key)}
-                    style={{
-                      flex: 1, padding: "0.75rem", background: "none", border: "none", borderBottom: activeTab === key ? "2px solid var(--surface-action)" : "2px solid transparent",
-                      color: activeTab === key ? "var(--text-heading)" : "var(--text-muted)", fontSize: "0.875rem", fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-mono)",
-                      transition: "color 0.2s",
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+            {/* Action + Activity side by side */}
+            <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap" }}>
 
-              <div style={{ marginBottom: "1rem" }}>
-                <label style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "block", marginBottom: "0.5rem" }}>Token</label>
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  {SUPPORTED_TOKENS.map((token, i) => (
+              {/* Action panel */}
+              <div style={{ ...card, flex: "1 1 20rem", minWidth: "20rem" }}>
+                <div style={{ display: "flex", gap: "0", marginBottom: "1.5rem", borderBottom: "1px solid var(--border-color-default)" }}>
+                  {([["shield", "Shield"], ["unshield", "Unshield"], ["compound", "Compound"]] as const).map(([key, label]) => (
                     <button
-                      key={token.symbol}
-                      onClick={() => setSelectedToken(i)}
+                      key={key}
+                      onClick={() => { setActiveTab(key); setTxResult(null); }}
                       style={{
-                        display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.5rem 1rem",
-                        background: selectedToken === i ? "var(--surface-elevated)" : "var(--surface-raised)",
-                        border: `1px solid ${selectedToken === i ? "var(--surface-action)" : "var(--border-color-default)"}`,
-                        color: "var(--text-heading)", fontSize: "0.8125rem", cursor: "pointer", fontFamily: "var(--font-mono)",
+                        flex: 1, padding: "0.75rem", background: "none", border: "none", borderBottom: activeTab === key ? "2px solid var(--surface-action)" : "2px solid transparent",
+                        color: activeTab === key ? "var(--text-heading)" : "var(--text-muted)", fontSize: "0.875rem", fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-mono)",
+                        transition: "color 0.2s",
                       }}
                     >
-                      <span style={{ width: 20, height: 20, borderRadius: "50%", background: token.color, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.625rem", fontWeight: 700, color: "#fff" }}>{token.icon}</span>
-                      {token.symbol}
+                      {label}
                     </button>
                   ))}
                 </div>
-              </div>
 
-              {activeTab !== "compound" && (
                 <div style={{ marginBottom: "1rem" }}>
-                  <label style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "block", marginBottom: "0.5rem" }}>Amount</label>
+                  <label style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "block", marginBottom: "0.5rem" }}>Token</label>
                   <div style={{ display: "flex", gap: "0.5rem" }}>
-                    <input
-                      type="number"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      placeholder="0.00"
-                      style={{
-                        flex: 1, padding: "0.75rem 1rem", background: "var(--surface-raised)", border: "1px solid var(--border-color-default)",
-                        color: "var(--text-heading)", fontSize: "1rem", fontFamily: "var(--font-mono)", outline: "none",
-                      }}
-                      onFocus={(e) => e.currentTarget.style.borderColor = "var(--surface-action)"}
-                      onBlur={(e) => e.currentTarget.style.borderColor = "var(--border-color-default)"}
-                    />
-                    <button
-                      onClick={() => setAmount(activeTab === "shield" ? "100" : shieldedBalance)}
-                      style={{ padding: "0.75rem 1rem", background: "var(--surface-elevated)", border: "1px solid var(--border-color-default)", color: "var(--text-heading)", fontSize: "0.75rem", fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-mono)", textTransform: "uppercase" }}
-                    >
-                      Max
-                    </button>
+                    {TOKENS.map((token, i) => (
+                      <button
+                        key={token.symbol}
+                        onClick={() => setSelectedToken(i)}
+                        style={{
+                          display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.5rem 1rem",
+                          background: selectedToken === i ? "var(--surface-elevated)" : "var(--surface-raised)",
+                          border: `1px solid ${selectedToken === i ? "var(--surface-action)" : "var(--border-color-default)"}`,
+                          color: "var(--text-heading)", fontSize: "0.8125rem", cursor: "pointer", fontFamily: "var(--font-mono)",
+                        }}
+                      >
+                        <span style={{ width: 20, height: 20, borderRadius: "50%", background: token.color, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.625rem", fontWeight: 700, color: "#fff" }}>{token.icon}</span>
+                        {token.symbol}
+                      </button>
+                    ))}
                   </div>
                 </div>
-              )}
 
-              {activeTab === "compound" && (
-                <div style={{ marginBottom: "1.5rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "1rem", background: "var(--surface-raised)", border: "1px solid var(--border-color-default)" }}>
-                    <div>
-                      <div style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--text-heading)" }}>Auto-Compound</div>
-                      <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Reinvest rewards automatically</div>
+                {activeTab !== "compound" && (
+                  <div style={{ marginBottom: "1rem" }}>
+                    <label style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "block", marginBottom: "0.5rem" }}>Amount</label>
+                    <div style={{ display: "flex", gap: "0.5rem" }}>
+                      <input
+                        type="number"
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value)}
+                        placeholder="0.00"
+                        disabled={txPending}
+                        style={{
+                          flex: 1, padding: "0.75rem 1rem", background: "var(--surface-raised)", border: "1px solid var(--border-color-default)",
+                          color: "var(--text-heading)", fontSize: "1rem", fontFamily: "var(--font-mono)", outline: "none", opacity: txPending ? 0.6 : 1,
+                        }}
+                        onFocus={(e) => e.currentTarget.style.borderColor = "var(--surface-action)"}
+                        onBlur={(e) => e.currentTarget.style.borderColor = "var(--border-color-default)"}
+                      />
+                      <button
+                        onClick={() => setAmount(activeTab === "shield" ? "100" : shieldedBalance)}
+                        disabled={txPending}
+                        style={{ padding: "0.75rem 1rem", background: "var(--surface-elevated)", border: "1px solid var(--border-color-default)", color: "var(--text-heading)", fontSize: "0.75rem", fontWeight: 600, cursor: txPending ? "wait" : "pointer", fontFamily: "var(--font-mono)", textTransform: "uppercase" }}
+                      >
+                        Max
+                      </button>
                     </div>
-                    <button
-                      onClick={toggleCompound}
-                      style={{
-                        width: 48, height: 26, borderRadius: 13, border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s",
-                        background: compoundEnabled ? "#22c55e" : "var(--surface-elevated)",
-                      }}
-                    >
-                      <div style={{
-                        width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3,
-                        left: compoundEnabled ? 25 : 3, transition: "left 0.2s",
-                      }} />
-                    </button>
                   </div>
-                  {compoundEnabled && (
-                    <div style={{ marginTop: "1rem", padding: "1rem", background: "rgba(34, 197, 94, 0.1)", border: "1px solid rgba(34, 197, 94, 0.2)" }}>
-                      <div style={{ fontSize: "0.8125rem", color: "#22c55e", fontWeight: 600 }}>Compound is active</div>
-                      <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "0.25rem" }}>Rewards will be reinvested every hour</div>
-                    </div>
-                  )}
-                </div>
-              )}
+                )}
 
-              <button
-                onClick={activeTab === "shield" ? handleShield : activeTab === "unshield" ? handleUnshield : toggleCompound}
-                className="button-primary"
-                style={{ width: "100%", height: "3rem" }}
-              >
-                <span className="text-label-200">
-                  {activeTab === "shield" ? "Shield Tokens" : activeTab === "unshield" ? "Unshield Tokens" : compoundEnabled ? "Stop Compounding" : "Start Compounding"}
-                </span>
-                <ArrowIcon style={{ transform: "rotate(90deg)" }} />
-              </button>
-
-              <div style={{ marginTop: "1rem", padding: "0.75rem", background: "var(--surface-raised)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                <ShieldIcon style={{ width: 16, height: 16, color: "var(--surface-action)" }} />
-                <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Your balance and activity are private</span>
-              </div>
-            </div>
-
-            {/* Activity */}
-            <div style={{ marginTop: "2rem", ...card }}>
-              <h3 style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text-heading)", marginBottom: "1rem" }}>Recent Activity</h3>
-              {parseFloat(shieldedBalance) > 0 ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.75rem", background: "var(--surface-raised)" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                      <ShieldIcon style={{ width: 16, height: 16, color: "var(--surface-action)" }} />
+                {activeTab === "compound" && (
+                  <div style={{ marginBottom: "1.5rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "1rem", background: "var(--surface-raised)", border: "1px solid var(--border-color-default)" }}>
                       <div>
-                        <div style={{ fontSize: "0.8125rem", color: "var(--text-heading)" }}>Shielded {SUPPORTED_TOKENS[selectedToken].symbol}</div>
-                        <div style={{ fontSize: "0.6875rem", color: "var(--text-muted)" }}>Just now</div>
+                        <div style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--text-heading)" }}>Auto-Compound</div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Reinvest rewards automatically</div>
                       </div>
+                      <button
+                        onClick={toggleCompound}
+                        style={{
+                          width: 48, height: 26, borderRadius: 13, border: "none", cursor: "pointer", position: "relative", transition: "background 0.2s",
+                          background: compoundEnabled ? "#22c55e" : "var(--surface-elevated)",
+                        }}
+                      >
+                        <div style={{
+                          width: 20, height: 20, borderRadius: "50%", background: "#fff", position: "absolute", top: 3,
+                          left: compoundEnabled ? 25 : 3, transition: "left 0.2s",
+                        }} />
+                      </button>
                     </div>
-                    <span style={{ fontSize: "0.8125rem", color: "var(--text-heading)" }}>+{shieldedBalance} {SUPPORTED_TOKENS[selectedToken].symbol}</span>
+                    {compoundEnabled && (
+                      <div style={{ marginTop: "1rem", padding: "1rem", background: "rgba(34, 197, 94, 0.1)", border: "1px solid rgba(34, 197, 94, 0.2)" }}>
+                        <div style={{ fontSize: "0.8125rem", color: "#22c55e", fontWeight: 600 }}>Compound is active</div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "0.25rem" }}>Rewards will be reinvested every hour</div>
+                      </div>
+                    )}
                   </div>
+                )}
+
+                <button
+                  onClick={activeTab === "shield" ? handleShield : activeTab === "unshield" ? handleUnshield : toggleCompound}
+                  disabled={txPending}
+                  className="button-primary"
+                  style={{ width: "100%", height: "3rem", opacity: txPending ? 0.7 : 1 }}
+                >
+                  <span className="text-label-200">
+                    {txPending ? "Processing..." : activeTab === "shield" ? "Shield Tokens" : activeTab === "unshield" ? "Unshield Tokens" : compoundEnabled ? "Stop Compounding" : "Start Compounding"}
+                  </span>
+                  {!txPending && <ArrowIcon style={{ transform: "rotate(90deg)" }} />}
+                </button>
+
+                <div style={{ marginTop: "1rem", padding: "0.75rem", background: "var(--surface-raised)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <ShieldIcon style={{ width: 16, height: 16, color: "var(--surface-action)" }} />
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Your balance and activity are private</span>
                 </div>
-              ) : (
-                <p style={{ fontSize: "0.8125rem", color: "var(--text-muted)", textAlign: "center", padding: "2rem" }}>No activity yet. Shield some tokens to get started.</p>
-              )}
+              </div>
+
+              {/* Activity */}
+              <div style={{ ...card, flex: "1 1 18rem", minWidth: "18rem" }}>
+                <h3 style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text-heading)", marginBottom: "1rem" }}>Recent Activity</h3>
+
+                {/* TX Result */}
+                {txResult && (
+                  <div style={{ marginBottom: "1rem", padding: "0.75rem", background: txResult.status === "error" ? "rgba(230,57,70,0.1)" : txResult.status === "pending" ? "rgba(251,191,36,0.1)" : "rgba(34,197,94,0.1)", border: `1px solid ${txResult.status === "error" ? "rgba(230,57,70,0.3)" : txResult.status === "pending" ? "rgba(251,191,36,0.3)" : "rgba(34,197,94,0.3)"}` }}>
+                    <div style={{ fontSize: "0.8125rem", fontWeight: 600, color: txResult.status === "error" ? "#e63946" : txResult.status === "pending" ? "#fbbf24" : "#22c55e", marginBottom: "0.5rem" }}>
+                      {txResult.status === "pending" ? "⏳" : txResult.status === "ok" ? "✓" : "✗"} {txResult.title}
+                    </div>
+                    {txResult.rows?.map((row, i) => (
+                      <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--text-muted)", padding: "0.125rem 0" }}>
+                        <span>{row.label}</span>
+                        {row.hash ? (
+                          <a href={`https://voyager.online/tx/${row.hash}`} target="_blank" rel="noreferrer" style={{ color: "var(--surface-action)", textDecoration: "none" }}>
+                            {row.value} ↗
+                          </a>
+                        ) : (
+                          <span style={{ color: "var(--text-heading)" }}>{row.value}</span>
+                        )}
+                      </div>
+                    ))}
+                    {txResult.note && <div style={{ fontSize: "0.6875rem", color: "var(--text-muted)", marginTop: "0.5rem", wordBreak: "break-all" }}>{txResult.note}</div>}
+                  </div>
+                )}
+
+                {activity.length > 0 ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                    {activity.map((entry, i) => (
+                      <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.75rem", background: "var(--surface-raised)" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                          <ShieldIcon style={{ width: 16, height: 16, color: "var(--surface-action)" }} />
+                          <div>
+                            <div style={{ fontSize: "0.8125rem", color: "var(--text-heading)" }}>
+                              {entry.type === "shield" ? "Shielded" : "Unshielded"} {entry.token}
+                            </div>
+                            <div style={{ fontSize: "0.6875rem", color: "var(--text-muted)" }}>{entry.time}</div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: "0.8125rem", color: "var(--text-heading)" }}>
+                          {entry.type === "shield" ? "+" : "-"}{entry.amount} {entry.token}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p style={{ fontSize: "0.8125rem", color: "var(--text-muted)", textAlign: "center", padding: "2rem" }}>No activity yet. Shield some tokens to get started.</p>
+                )}
+              </div>
+
             </div>
           </div>
         )}
